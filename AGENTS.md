@@ -1113,16 +1113,9 @@ chunked bouncing for odd-address buffers.
 
 ## Open decisions - do not guess, ask
 
-1. **Enabling writes.**  Controlled by `make WRITE=1`, which sets
-   `EXFAT_AMIGA_ALLOW_WRITE`.  Default is 0 and compiles the write path out.
-   Read-write builds are for **scratch media only** until each phase is
-   proven; see `amiga/README.md`, "Write bring-up".
-2. **`mkfs` / `fsck` equivalents** - in scope or not.
-3. **Protection bits and comments.**  Currently every object reports
-   `FIBF_WRITE | FIBF_DELETE` set (read-only) plus `FIBF_ARCHIVE` from the
-   exFAT attribute.  exFAT has nowhere to keep an AmigaDOS comment.
-4. **Testing.**  Real V4SA hardware only, or is there an emulator path?  A
-   host-side build of the format logic for unit testing is still advisable.
+Moved on 2026-12-12 to `ROADMAP.md` (enabling writes, mkfs/fsck,
+protection bits and comments, testing). They are still Willem's to
+decide: ask, do not guess.
 
 ## Build
 
