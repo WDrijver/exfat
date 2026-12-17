@@ -38,7 +38,7 @@ fi
 if [ $# -gt 0 ]; then
 	SCENARIOS="$*"
 else
-	SCENARIOS="small spanning grow shrink dirs rename delete names fragment fill freecount"
+	SCENARIOS="small spanning grow shrink dirs rename delete names fragment fill freecount shrinkorder writeorder usedlast dirtyflag dirtynode dirorder persist"
 fi
 
 echo
@@ -79,6 +79,32 @@ for s in $SCENARIOS; do
 		fail=$((fail + 1))
 	fi
 done
+
+printf '%-10s ' leak
+rm -f "$IMG"
+dd if=/dev/zero of="$IMG" bs=1048576 count=$IMGSIZE 2>/dev/null
+if ! "$B/mkexfatfs" -s $CLUSTERS "$IMG" >/dev/null 2>&1; then
+	echo "MKFS FAILED"
+	fail=$((fail + 1))
+else
+	out=$("$B/fstest" "$IMG" leak 2>&1)
+	rc=$?
+	fsckout=$("$B/exfatfsck" "$IMG" 2>&1)
+	case "$fsckout" in
+		*"allocated but not referenced"*) leaked=1 ;;
+		*) leaked=0 ;;
+	esac
+	if [ $rc -eq 0 ] && [ $leaked -eq 1 ]; then
+		echo "ok"
+		pass=$((pass + 1))
+	else
+		echo "FAIL"
+		[ -n "$out" ] && echo "$out" | sed 's/^/    /'
+		echo "    --- fsck said ---"
+		echo "$fsckout" | sed 's/^/    /'
+		fail=$((fail + 1))
+	fi
+fi
 
 echo
 echo "$pass passed, $fail failed"

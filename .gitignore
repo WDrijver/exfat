@@ -17,6 +17,7 @@ Makefile
 # whole Amiga build: every ROM switch and its reasoning lives there.
 # It sat untracked for the life of this repo because of the rule above.
 !amiga/Makefile
+!hosttest/Makefile
 /config.log
 /config.status
 /libexfat/config.h
@@ -35,4 +36,5 @@ Makefile
 # Amiga build output and macOS litter
 amiga/build/
 amiga/obj/
+hosttest/build/
 .DS_Store

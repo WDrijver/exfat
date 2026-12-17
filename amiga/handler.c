@@ -2380,7 +2380,7 @@ static void unmount_fs(struct ExfatHandler* h)
 	EXFAT_BASES(h);
 	if (!h->mounted)
 		return;
-	exfat_unmount(&h->ef);		/* flushes and clears VolumeDirty */
+	exfat_unmount(&h->ef);		/* a failed flush leaves VolumeDirty set */
 	h->mounted = FALSE;
 	Debug_Info("volume unmounted\n");
 }
