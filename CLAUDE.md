@@ -18,7 +18,8 @@ write bring-up are in `amiga/README.md`.
 `exfat-handler`, an exFAT file system handler for AmigaOS 3.2 on the V4,
 built in `amiga/` on top of relan's exfat library (`libexfat/`). It
 mounts through AmigaDOS on a block device (first target sagasd.device),
-can run from ROM (`ROMREG=1`) and has a write path behind `WRITE=1`.
+can run from ROM and reads, writes and formats (write support is always
+built in since 1.4; there is no `WRITE` or `ROMREG` switch any more).
 
 One repository: **WDrijver/exfat** (public, a fork of `relan/exfat`),
 default branch `master`. The other branches (`cmake`, `trim`,
@@ -38,9 +39,9 @@ FreeBSD), plus `hosttest/` for host-side tests; keep it building there.
 
 - **Version:** `VERSION` in `amiga/Makefile` is the single source; bump it
   on every commit that changes the handler (AGENTS.md, "Versioning").
-- **Writes only on scratch media** until each write phase is proven;
-  `WRITE=1` is not the default (AGENTS.md "Open decisions" moved to
-  ROADMAP).
+- **Test writes on scratch media.** All write phases are proven on
+  hardware (AGENTS.md); new write code is still tried on a card that can be
+  lost first.
 - **ROM residency** has settled rules in AGENTS.md: read them before
   touching static data or the Resident.
 - **Upstream:** changes to `libexfat/` that are not Amiga-specific may go
