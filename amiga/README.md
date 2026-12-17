@@ -1,10 +1,12 @@
-# exFAT handler for AmigaOS 3.2 — milestone 1 (read-only)
+# exFAT handler for AmigaOS 3.2
 
 A port of the free exFAT implementation (relan/exfat, GPL-2.0) to an
 AmigaDOS packet handler. `../libexfat/` is the upstream format engine with
 platform branches added; everything AmigaOS-specific lives in this directory.
 
-**Status: milestone 1 complete and verified on hardware.** Tested on a
+**Status: read, write and format verified on hardware** (see "Write
+bring-up" below for the phases; `../AGENTS.md` has the details). Milestone 1,
+reading, was tested on a
 Vampire V4SA against a 256 GB exFAT SD card through `sagasd.device`:
 
 | Verified | |
@@ -16,19 +18,24 @@ Vampire V4SA against a 256 GB exFAT SD card through `sagasd.device`:
 | `Copy` | 1 MB file copied off the card, **byte-for-byte identical** to the original — validates cluster chaining, the head/middle/tail split and `de_MaxTransfer` chunking |
 | Direct use by a real tool | ApolloMap loads a 1 MB Kickstart ROM straight from the volume |
 
-Not verified: **writing**, which remains compiled out.
+Writing (files, directories, rename, delete) and formatting
+(`ACTION_FORMAT`, used by `Format`) are always compiled in since 1.4: there is
+no `WRITE` switch any more, and `make WRITE=...` is an error. Re-checked on
+an Apollo V4 with exfat-handler 1.11 on 2026-12-17: a file copied onto an
+exFAT volume read back identical, and `Format` wrote a new volume.
 
 ## Building
 
 ```
-make                 # read-only handler + mbrscan + exfatctl
-make                 # read-write, registers FATX - both unconditional
+make                 # handler (read-write, registers FATX) + mbrscan + exfatctl
 make DEBUG=7         # add INFO messages to the serial log
 make clean
 ```
 
-**`WRITE=0` is the default and compiles the write path out entirely.**
-`WRITE=1` is for bring-up on an expendable card; see "Write bring-up" below.
+Write support and the `mkfs` engine behind `ACTION_FORMAT` are always
+built in. **A `DEBUG=0` build carries no log strings at all**, so the absence
+of a message (for example about formatting) in a binary says nothing about
+whether that feature is there.
 
 `DEBUG` is the ApolloCrossDev debug bitmask: 1 INFO, 2 WARN, 4 ERROR,
 8 FLAG, 16 TRACE. The default is 6 (warnings and errors).
@@ -80,7 +87,7 @@ GCC 6.5.0 code-layout issue, not a ROM one.
 Check it before handing the file to the ROM tool:
 
 ```
-make clean && make DEBUG=7 WRITE=1
+make clean && make DEBUG=7
 m68k-amigaos-objdump -h build/exfat-handler   # ONE hunk: CODE. No DATA, no BSS
 ```
 
@@ -160,7 +167,7 @@ If the padded stub boots, the ROM has room and the fault is in the handler's
 content. Bisect that with:
 
 ```
-make clean && make WRITE=1 ROMTAG_NOOP=1
+make clean && make ROMTAG_NOOP=1
 ```
 
 That is the whole handler — every byte of code, every relocation — with an
@@ -181,18 +188,12 @@ exfat romtag: registered 'FATX' 0.1, seglist ........
 
 Whichever line is last is where it died.
 
-If it has to shrink, these are the levers (fat95, for scale, is 27,688 bytes):
-
-| Build | Size | Loses |
-|---|---|---|
-| `make DEBUG=0` | 41,460 | writing and formatting, all diagnostics |
-| `make` | 47,108 | writing and formatting |
-| `make DEBUG=0 WRITE=1` | 56,888 | all diagnostics |
-| `make WRITE=1` | 64,700 | — |
-| `make DEBUG=7 WRITE=1` | 68,456 | — (adds INFO logging) |
-
-Dropping `WRITE=1` removes the `mkfs` engine, of which 5,836 bytes is the
-up-case table alone. `DEBUG=0` removes every format string and call site.
+Sizes (fat95, for scale, is 27,688 bytes): measured at 1.10, `DEBUG=0`
+47,644 bytes and `DEBUG=7` 65,108 (`Makefile`, "Debug level"). `DEBUG=0`
+removes every log string and call site. The `mkfs` engine behind
+`ACTION_FORMAT` is about 10.7 KB of that (5.8 KB is the compressed up-case
+table); before 1.4 a build without write support left it out, which is no
+longer possible.
 
 ## Finding the partition: `mbrscan`
 
@@ -263,7 +264,7 @@ the smallest possible first write.
 
 On a **scratch card**:
 
-1. `make WRITE=1 DEBUG=23`, copy the handler over, re-mount.
+1. `make DEBUG=23` (at the time `make WRITE=1 DEBUG=23`), copy the handler over, re-mount.
 2. The log should say `volume mounted read-write and marked dirty`.
 3. `exfatctl SDROM0: info` → state should be `read/write`, not `write protected`.
 4. `exfatctl SDROM0: die` → `shut down cleanly`.
@@ -308,19 +309,20 @@ rather than anything dramatic.
 
 | Packet | Behaviour |
 |---|---|
-| `ACTION_STARTUP` | Reads the `FileSysStartupMsg` and `DosEnvec`, opens the device, mounts read-only, sets `dol_Task`. |
+| `ACTION_STARTUP` | Reads the `FileSysStartupMsg` and `DosEnvec`, opens the device, mounts the volume read-write (read-only on a write-protected medium), sets `dol_Task`. If the partition holds no exFAT, the mount fails and the handler exits. |
 | `ACTION_LOCATE_OBJECT` | Resolves an AmigaDOS path (`:` = absolute, leading `/` = parent) and returns a `FileLock`. |
 | `ACTION_FREE_LOCK`, `COPY_DIR`, `COPY_DIR_FH`, `PARENT`, `SAME_LOCK` | Lock lifecycle. |
 | `ACTION_EXAMINE_OBJECT` | Fills a `FileInfoBlock`; on the root, reports the volume label as the name. Arms a directory scan. |
 | `ACTION_EXAMINE_NEXT` | Continues the scan, keyed on `fib_DiskKey` only. |
 | `ACTION_FINDINPUT`, `END`, `READ`, `SEEK` | File access. `END` flushes the directory entry when the file was writable. |
-| `ACTION_FINDOUTPUT`, `FINDUPDATE`, `WRITE`, `SET_FILE_SIZE` | **`WRITE=1` builds only.** Create, replace, write and truncate. |
-| `ACTION_DELETE_OBJECT`, `CREATE_DIR`, `RENAME_OBJECT` | **`WRITE=1` builds only.** Delete files and empty directories, create directories, rename and move. |
-| `ACTION_SET_COMMENT` | **`WRITE=1` builds only.** Accepts an empty comment, refuses a non-empty one with `ERROR_ACTION_NOT_KNOWN` — exFAT has nowhere to store it. File managers set a comment on every copy, so refusing outright turned a good copy into a "write protected" requester. |
-| `ACTION_SET_PROTECT`, `SET_DATE` | **`WRITE=1` builds only.** `Copy` issues both on the destination after the data, so refusing them makes a successful copy report a write-protected volume. exFAT keeps only ReadOnly/Archive of the AmigaDOS bits; §13.5.3 permits implementing a subset. |
+| `ACTION_FINDOUTPUT`, `FINDUPDATE`, `WRITE`, `SET_FILE_SIZE` | Create, replace, write and truncate. |
+| `ACTION_DELETE_OBJECT`, `CREATE_DIR`, `RENAME_OBJECT` | Delete files and empty directories, create directories, rename and move. |
+| `ACTION_SET_COMMENT` | Accepts an empty comment, refuses a non-empty one with `ERROR_ACTION_NOT_KNOWN` — exFAT has nowhere to store it. File managers set a comment on every copy, so refusing outright turned a good copy into a "write protected" requester. |
+| `ACTION_SET_PROTECT`, `SET_DATE` | `Copy` issues both on the destination after the data, so refusing them makes a successful copy report a write-protected volume. exFAT keeps only ReadOnly/Archive of the AmigaDOS bits; §13.5.3 permits implementing a subset. |
 | `ACTION_EXAMINE_FH`, `FH_FROM_LOCK`, `COPY_DIR_FH`, `PARENT_FH` | The file-handle variants. `dp_Arg1` is `fh_Arg1` on all but `FH_FROM_LOCK`, never a BPTR. |
 | `ACTION_INFO`, `DISK_INFO`, `CURRENT_VOLUME`, `IS_FILESYSTEM`, `FLUSH`, `INHIBIT`, `DIE` | Volume and housekeeping. |
-| Mutating packets | Answered `ERROR_DISK_WRITE_PROTECTED`, not "action not known", so callers get a sensible message. |
+| `ACTION_FORMAT` | Writes a new exFAT with the `mkfs` engine (`format.c`). The volume must be inhibited and unmounted first, as `Format` does. |
+| Mutating packets on a read-only or inhibited volume | Answered `ERROR_DISK_WRITE_PROTECTED`, not "action not known", so callers get a sensible message. |
 | Anything else | `ERROR_ACTION_NOT_KNOWN`. |
 
 ## Troubleshooting
@@ -357,8 +359,11 @@ range against `mbrscan` first before suspecting the file system.
 
 ## Known limitations
 
-- **Read-only.** `EXFAT_AMIGA_ALLOW_WRITE` in `exfat_amiga.h` gates the write
-  path at compile time and is 0. Do not turn it on until reads are proven.
+- **Starts only on an existing exFAT.** `ACTION_STARTUP` mounts the volume,
+  so on a partition that holds no exFAT yet (blank, or another file system)
+  the handler exits and `Format` has nothing to talk to. A partitioning tool
+  has to put a minimal exFAT there first (ApolloOS's ApolloHDToolBox does);
+  `Format` then writes the real one.
 - **Names.** Unicode above U+00FF becomes `?`, which makes such a file
   visible but not openable by name.
 - **Files over 2 GB.** `fib_Size` is a `LONG`; larger files are reported as

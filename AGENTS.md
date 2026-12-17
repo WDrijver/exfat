@@ -324,8 +324,9 @@ The phases behind that, in the order they were brought up:
   fencing six stdout progress lines; `mkfs/main.c` is excluded and
   `amiga/format.c` supplies the `get_*()` accessors and the `objects[]`
   layout table it would otherwise provide.  Cluster sizing mirrors
-  `mkexfatfs` so volumes match a host-made layout.  Only linked into
-  `WRITE=1` builds (60 KB read-only vs 78 KB read-write).
+  `mkexfatfs` so volumes match a host-made layout.  Was only linked into
+  `WRITE=1` builds (60 KB read-only vs 78 KB read-write); always linked
+  since the switch went.
 - **Phase 3 (directory mutation): verified on hardware.**
   `DELETE_OBJECT`, `CREATE_DIR`, `RENAME_OBJECT`, plus `SET_COMMENT`
   accepting an empty comment.  Brought forward from its planned slot because
