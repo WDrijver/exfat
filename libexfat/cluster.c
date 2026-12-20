@@ -154,13 +154,50 @@ int exfat_flush_nodes(struct exfat* ef)
 	return flush_nodes(ef, ef->root);
 }
 
+/* Write only the sectors of the allocation bitmap that changed.  Writing
+   the whole bitmap on every flush cost one 16 KB write per closed file on a
+   4 GB volume with 32 KB clusters (2026-12-20: an LHA extract of 2033 files
+   wrote 49.8 MB for 22 MB of data).  EXFAT_BMAP_RANGE=0 builds the whole
+   write for A/B tests. */
+#ifndef EXFAT_BMAP_RANGE
+#define EXFAT_BMAP_RANGE 1
+#endif
+
+static void cmap_mark(struct exfat* ef, uint32_t index)
+{
+	if (!ef->cmap.dirty)
+	{
+		ef->cmap.dirty_lo = index;
+		ef->cmap.dirty_hi = index + 1;
+		ef->cmap.dirty = true;
+		return;
+	}
+	if (index < ef->cmap.dirty_lo)
+		ef->cmap.dirty_lo = index;
+	if (index + 1 > ef->cmap.dirty_hi)
+		ef->cmap.dirty_hi = index + 1;
+}
+
 int exfat_flush(struct exfat* ef)
 {
 	if (ef->cmap.dirty)
 	{
-		if (exfat_pwrite(ef->dev, ef->cmap.chunk,
-				BMAP_SIZE(ef->cmap.chunk_size),
-				exfat_c2o(ef, ef->cmap.start_cluster)) < 0)
+		size_t from = 0, len = BMAP_SIZE(ef->cmap.chunk_size);
+#if EXFAT_BMAP_RANGE
+		{
+			const size_t sec = SECTOR_SIZE(*ef->sb);
+			size_t to = (ef->cmap.dirty_hi + 7) / 8;
+
+			from = (ef->cmap.dirty_lo / 8) & ~(sec - 1);
+			to = ROUND_UP(to, sec);
+			if (from < len && ef->cmap.dirty_lo < ef->cmap.dirty_hi)
+				len = MIN(to, len) - from;
+			else
+				from = 0;		/* range unknown: write it all */
+		}
+#endif
+		if (exfat_pwrite(ef->dev, (char*) ef->cmap.chunk + from, len,
+				exfat_c2o(ef, ef->cmap.start_cluster) + from) < 0)
 		{
 			exfat_error("failed to write clusters bitmap");
 			return -EIO;
@@ -208,7 +245,7 @@ static cluster_t allocate_cluster(struct exfat* ef, cluster_t hint)
 		return EXFAT_CLUSTER_END;
 	}
 
-	ef->cmap.dirty = true;
+	cmap_mark(ef, cluster - EXFAT_FIRST_DATA_CLUSTER);
 	return cluster;
 }
 
@@ -219,7 +256,7 @@ static void free_cluster(struct exfat* ef, cluster_t cluster)
 				ef->cmap.size);
 
 	BMAP_CLR(ef->cmap.chunk, cluster - EXFAT_FIRST_DATA_CLUSTER);
-	ef->cmap.dirty = true;
+	cmap_mark(ef, cluster - EXFAT_FIRST_DATA_CLUSTER);
 }
 
 static bool make_noncontiguous(const struct exfat* ef, cluster_t first,
