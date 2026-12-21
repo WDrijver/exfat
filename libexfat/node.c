@@ -668,13 +668,19 @@ int exfat_flush_node(struct exfat* ef, struct exfat_node* node)
 	/* name hash remains unchanged, no need to recalculate it */
 
 	meta1->checksum = exfat_calc_checksum(entries, 1 + node->continuations);
+	/* Write the cluster bitmap before the entry that uses it. A stop between
+	   the two then leaves clusters marked used that nothing refers to yet,
+	   rather than an entry pointing at clusters the bitmap says are free. */
+	rc = exfat_flush(ef);
+	if (rc != 0)
+		return rc;
 	rc = write_entries(ef, node->parent, entries, 1 + node->continuations,
 			node->entry_offset);
 	if (rc != 0)
 		return rc;
 
 	node->is_dirty = false;
-	return exfat_flush(ef);
+	return 0;
 }
 
 static int erase_entries(struct exfat* ef, struct exfat_node* dir, int n,

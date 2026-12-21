@@ -22,6 +22,7 @@
 
 #include <exfat.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <inttypes.h>
 #include <unistd.h>
@@ -30,6 +31,30 @@
 #define exfat_debug(format, ...) do {} while (0)
 
 uint64_t files_count, directories_count;
+
+/* Clusters reached from a directory entry, the allocation bitmap or the
+   up-case table. Compared with the allocation bitmap after the walk. */
+static bitmap_t* used_clusters;
+
+static void mark_used(const struct exfat* ef, cluster_t c)
+{
+	if (used_clusters == NULL || CLUSTER_INVALID(*ef->sb, c))
+		return;
+	BMAP_SET(used_clusters, c - EXFAT_FIRST_DATA_CLUSTER);
+}
+
+static void mark_run(const struct exfat* ef, cluster_t start, uint64_t bytes)
+{
+	const cluster_t cluster_size = CLUSTER_SIZE(*ef->sb);
+	cluster_t count;
+	cluster_t i;
+
+	if (bytes == 0 || cluster_size == 0)
+		return;
+	count = (cluster_t) DIV_ROUND_UP(bytes, cluster_size);
+	for (i = 0; i < count; i++)
+		mark_used(ef, start + i);
+}
 
 static int nodeck(struct exfat* ef, struct exfat_node* node)
 {
@@ -57,9 +82,65 @@ static int nodeck(struct exfat* ef, struct exfat_node* node)
 			exfat_error("cluster 0x%x of file '%s' is not allocated", c, name);
 			rc = 1;
 		}
+		else
+			mark_used(ef, c);
 		c = exfat_next_cluster(ef, node, c);
 	}
 	return rc;
+}
+
+/* The allocation bitmap and the up-case table are contiguous runs named by
+   root-directory entries, not by file nodes. */
+static void mark_metadata(struct exfat* ef)
+{
+	exfat_off_t offset;
+
+	for (offset = 0; offset + sizeof(struct exfat_entry) <= ef->root->size;
+			offset += sizeof(struct exfat_entry))
+	{
+		struct exfat_entry entry;
+		ssize_t n;
+
+		n = exfat_generic_pread(ef, ef->root, &entry, sizeof(entry), offset);
+		if (n != (ssize_t) sizeof(entry))
+			break;
+		if (entry.type == EXFAT_ENTRY_BITMAP)
+		{
+			const struct exfat_entry_bitmap* bitmap =
+					(const struct exfat_entry_bitmap*) &entry;
+
+			mark_run(ef, le32_to_cpu(bitmap->start_cluster),
+					le64_to_cpu(bitmap->size));
+		}
+		else if (entry.type == EXFAT_ENTRY_UPCASE)
+		{
+			const struct exfat_entry_upcase* upcase =
+					(const struct exfat_entry_upcase*) &entry;
+
+			mark_run(ef, le32_to_cpu(upcase->start_cluster),
+					le64_to_cpu(upcase->size));
+		}
+		else if (entry.type == 0)
+			break;
+	}
+}
+
+static void report_unreferenced(struct exfat* ef)
+{
+	uint32_t count = le32_to_cpu(ef->sb->cluster_count);
+	uint32_t leaked = 0;
+	uint32_t i;
+
+	if (used_clusters == NULL)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		if (BMAP_GET(ef->cmap.chunk, i) && !BMAP_GET(used_clusters, i))
+			leaked++;
+	}
+	if (leaked != 0)
+		exfat_error("%u cluster%s allocated but not referenced",
+				leaked, leaked == 1 ? "" : "s");
 }
 
 static void dirck(struct exfat* ef, const char* path)
@@ -139,7 +220,14 @@ static bool fsck(struct exfat* ef, const char* spec, const char* options)
 
 	exfat_print_info(ef->sb, exfat_count_free_clusters(ef));
 	exfat_soil_super_block(ef);
+	used_clusters = calloc(1, BMAP_SIZE(le32_to_cpu(ef->sb->cluster_count)));
+	if (used_clusters == NULL)
+		exfat_error("failed to allocate the cluster reference map");
 	dirck(ef, "");
+	mark_metadata(ef);
+	report_unreferenced(ef);
+	free(used_clusters);
+	used_clusters = NULL;
 	exfat_unmount(ef);
 
 	printf("Totally %"PRIu64" directories and %"PRIu64" files.\n",

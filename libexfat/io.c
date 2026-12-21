@@ -387,9 +387,47 @@ ssize_t exfat_pread(struct exfat_dev* dev, void* buffer, size_t size,
 #endif
 }
 
+/* Host harness: refuse data writes, and remember where writes landed.
+   Offset 0 is the boot sector. Leaving that one through lets a test fail
+   the bitmap write and still see whether unmount clears VolumeDirty.
+   exfat_pwrite_cut_at, counted only for data writes, either stops the
+   process before that write (interruption) or fails that write and every
+   data write after it. */
+int exfat_fail_data_pwrite;
+exfat_off_t exfat_pwrite_log[64];
+int exfat_pwrite_log_n;
+int exfat_pwrite_cut_at;
+int exfat_pwrite_cut_exit;
+int exfat_data_pwrite_count;
+
+void exfat_pwrite_log_reset(void)
+{
+	exfat_pwrite_log_n = 0;
+}
+
+void exfat_pwrite_cut_reset(void)
+{
+	exfat_data_pwrite_count = 0;
+}
+
 ssize_t exfat_pwrite(struct exfat_dev* dev, const void* buffer, size_t size,
 		exfat_off_t offset)
 {
+	if (offset != 0)
+	{
+		if (exfat_fail_data_pwrite)
+			return -1;
+		exfat_data_pwrite_count++;
+		if (exfat_pwrite_cut_at > 0 &&
+				exfat_data_pwrite_count >= exfat_pwrite_cut_at)
+		{
+			if (exfat_pwrite_cut_exit)
+				_exit(75);
+			return -1;
+		}
+	}
+	if (exfat_pwrite_log_n < 64)
+		exfat_pwrite_log[exfat_pwrite_log_n++] = offset;
 #ifdef USE_UBLIO
 	return ublio_pwrite(dev->ufh, (void*) buffer, size, offset);
 #else
@@ -485,6 +523,16 @@ ssize_t exfat_generic_pwrite(struct exfat* ef, struct exfat_node* node,
 		rc = exfat_truncate(ef, node, uoffset + size, false);
 		if (rc != 0)
 			return rc;
+		/* A directory grows while its new entries are being written. Mark
+		   the new clusters used before those bytes land, so a stop in
+		   between does not leave an entry in a cluster the bitmap calls
+		   free. File data keeps the deferred bitmap write. */
+		if (node->attrib & EXFAT_ATTRIB_DIR)
+		{
+			rc = exfat_flush(ef);
+			if (rc != 0)
+				return rc;
+		}
 	}
 	if (size == 0)
 		return 0;
