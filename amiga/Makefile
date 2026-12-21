@@ -24,7 +24,7 @@ export LC_ALL := C
 # the serial log and the rt_Version byte in the ROM say which build is
 # actually running.  1.0 is the first build in which ROM registration is
 # expected to work (coldstart priority above sagasd.device).
-VERSION ?= 1.12
+VERSION ?= 1.13
 
 BUILD_DATE := $(shell date +"%d.%m.%Y-%H.%M.%S")
 
@@ -42,6 +42,7 @@ NC     = \033[0m
 # on it.  Verify with the reloc count printed by any hunk dumper.
 PREFIX  = $(HOME)/ApolloCrossDev/Compilers/GCC-6.50-Dev
 CC      = $(PREFIX)/bin/m68k-amigaos-gcc
+OBJCOPY = $(PREFIX)/bin/m68k-amigaos-objcopy
 LD      = $(PREFIX)/bin/m68k-amigaos-ld
 
 # NDK 3.2 headers and ApolloLib come from ApolloCrossDev (see the knowledge
@@ -290,10 +291,16 @@ $(OBJDIR)/%.o: $(MKFS)/%.c
 	@printf "$(GREEN)$@$(NC)\n"
 	@$(CC) -o $@ -c $< $(CFLAGS) -DBASE_FILE_NAME=\"$*\"
 
+# ApolloLib's ApolloCrossDev_Debug.c also defines ApolloDebugMessage[256], a
+# buffer for ApolloLib's own sprintf-style messages.  The handler never uses
+# it, but as a common symbol it would become a 256-byte BSS hunk, and a ROM
+# module cannot have one (romlink refuses it).  Strip the unreferenced
+# symbol from the object; the link fails if anything starts to use it.
 $(OBJDIR)/%.o: $(APOLLOLIB)/%.c
 	@mkdir -p $(OBJDIR)
 	@printf "$(GREEN)$@$(NC)\n"
 	@$(CC) -o $@ -c $< $(CFLAGS) -DBASE_FILE_NAME=\"$*\"
+	@$(OBJCOPY) --strip-symbol=_ApolloDebugMessage $@
 
 clean:
 	@-rm -rf $(OBJDIR) $(BUILDDIR)
