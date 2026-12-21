@@ -113,6 +113,7 @@ struct exfat
 		bitmap_t* chunk;
 		uint32_t chunk_size;		/* in bits */
 		bool dirty;
+		uint32_t dirty_lo, dirty_hi;	/* changed bits [lo, hi) while dirty */
 	}
 	cmap;
 	char label[EXFAT_UTF8_ENAME_BUFFER_MAX];
