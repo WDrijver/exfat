@@ -51,13 +51,20 @@ extern void exfat_handler_entry(void);	/* entry.S, module offset 0 */
    produces no output at all, that is two possibilities, not one: the routine
    never ran, or it ran and died inside that machinery.  ApolloDebugPutStr()
    is a poll-and-poke loop over the UART registers - no exec, no callback, no
-   format string - so a marker printed with it separates them. */
+   format string - so a marker printed with it separates them.
+
+   Only in a debug build (make DEBUG=12): a normal build is silent on the
+   serial port. */
+#if defined(DEBUG) && DEBUG
 static void rom_mark(const char* text)
 {
 	ApolloDebugPutStr((const char*)"[exfat romtag] ");
 	ApolloDebugPutStr(text);
 	ApolloDebugPutStr((const char*)"\n");
 }
+#else
+#define rom_mark(text) ((void)0)
+#endif
 
 /* Read the instruction stream a byte at a time.  Casting a function pointer
    to UWORD* breaks strict aliasing, and 68k code is big-endian regardless of
