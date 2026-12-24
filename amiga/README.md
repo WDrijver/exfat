@@ -176,8 +176,8 @@ That is the whole handler — every byte of code, every relocation — with an
 does. **Crashes** → the fault is the module's content, independent of what
 the tag does.
 
-`rt_Init` also logs its progress at `Debug_Warn`, so a default `DEBUG=6`
-build shows how far it got:
+`rt_Init` also logs its progress in a debug build (`make DEBUG=12`); a normal
+build prints nothing on the serial port. The log shows how far it got:
 
 ```
 exfat romtag: init entered

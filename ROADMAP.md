@@ -22,6 +22,9 @@ The progress tracker for exfat-handler. Keep it current.
 
 ## Open items
 
+- [ ] 1.14: the ROM tag prints its `[exfat romtag]` lines only in a debug
+      build; a normal build is silent on serial (Willem, 2026-12-24). Build it,
+      test it from the EXP ROM on a V4, then release it.
 - [ ] Fill in AGENTS.md's `not set yet` fields (target core, models).
 - [ ] Revisit the provisional write-phase choices before general use
       (AGENTS.md: flush policy, VolumeDirty, comments, read-only
