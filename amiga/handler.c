@@ -696,7 +696,7 @@ static void do_open(struct ExfatHandler* h, struct DosPacket* pkt, int mode)
 	struct ExfatFile* file;
 	struct exfat_node* node = NULL;
 	char path[MAX_PATH_UTF8];
-	BOOL want_write = (mode != OPEN_OLD);
+	BOOL may_create = (mode != OPEN_OLD);
 	int rc;
 
 	if (fh == NULL || !resolve_path(h, base, (const UBYTE*)BADDR(pkt->dp_Arg3),
@@ -705,7 +705,7 @@ static void do_open(struct ExfatHandler* h, struct DosPacket* pkt, int mode)
 		ReplyPkt(pkt, DOSFALSE, ERROR_OBJECT_NOT_FOUND);
 		return;
 	}
-	if (want_write && (h->inhibited || h->ef.ro))
+	if (may_create && (h->inhibited || h->ef.ro))
 	{
 		ReplyPkt(pkt, DOSFALSE, ERROR_DISK_WRITE_PROTECTED);
 		return;
@@ -714,7 +714,7 @@ static void do_open(struct ExfatHandler* h, struct DosPacket* pkt, int mode)
 	rc = exfat_lookup(&h->ef, &node, path);
 	if (rc != 0)
 	{
-		if (!want_write)
+		if (!may_create)
 		{
 			ReplyPkt(pkt, DOSFALSE, ERROR_OBJECT_NOT_FOUND);
 			return;
@@ -761,7 +761,12 @@ static void do_open(struct ExfatHandler* h, struct DosPacket* pkt, int mode)
 	file->h = h;
 	file->node = node;		/* keeps the reference */
 	file->pos = 0;
-	file->writable = want_write;
+	/* MODE_OLDFILE is not read-only: the packet only says that the file must
+	   exist, and FFS, SFS and fat95 all allow writing through it (the Shell's
+	   >> opens this way).  A file whose read-only attribute is set stays
+	   protected; a read-only volume is refused per write. */
+	file->writable = (mode != OPEN_OLD ||
+			!(node->attrib & EXFAT_ATTRIB_RO)) ? TRUE : FALSE;
 
 	/* Every later packet for this file arrives as fh_Arg1 (13.1.1). */
 	fh->fh_Arg1 = (LONG)file;
@@ -846,9 +851,14 @@ static void do_write(struct ExfatHandler* h, struct DosPacket* pkt)
 		ReplyPkt(pkt, -1, ERROR_INVALID_LOCK);
 		return;
 	}
-	if (h->inhibited || h->ef.ro || !file->writable)
+	if (h->inhibited || h->ef.ro)
 	{
 		ReplyPkt(pkt, -1, ERROR_DISK_WRITE_PROTECTED);
+		return;
+	}
+	if (!file->writable)
+	{
+		ReplyPkt(pkt, -1, ERROR_WRITE_PROTECTED);
 		return;
 	}
 	if (length == 0)
@@ -881,9 +891,14 @@ static void do_set_file_size(struct ExfatHandler* h, struct DosPacket* pkt)
 		ReplyPkt(pkt, -1, ERROR_INVALID_LOCK);
 		return;
 	}
-	if (h->inhibited || h->ef.ro || !file->writable)
+	if (h->inhibited || h->ef.ro)
 	{
 		ReplyPkt(pkt, -1, ERROR_DISK_WRITE_PROTECTED);
+		return;
+	}
+	if (!file->writable)
+	{
+		ReplyPkt(pkt, -1, ERROR_WRITE_PROTECTED);
 		return;
 	}
 	if (!resolve_offset(pkt->dp_Arg2, pkt->dp_Arg3, file->pos,

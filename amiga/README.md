@@ -314,7 +314,7 @@ rather than anything dramatic.
 | `ACTION_FREE_LOCK`, `COPY_DIR`, `COPY_DIR_FH`, `PARENT`, `SAME_LOCK` | Lock lifecycle. |
 | `ACTION_EXAMINE_OBJECT` | Fills a `FileInfoBlock`; on the root, reports the volume label as the name. Arms a directory scan. |
 | `ACTION_EXAMINE_NEXT` | Continues the scan, keyed on `fib_DiskKey` only. |
-| `ACTION_FINDINPUT`, `END`, `READ`, `SEEK` | File access. `END` flushes the directory entry when the file was writable. |
+| `ACTION_FINDINPUT`, `END`, `READ`, `SEEK` | File access. A file opened with `FINDINPUT` (`MODE_OLDFILE`) can be written too, unless its read-only attribute is set. `END` flushes the directory entry when the volume is writable. |
 | `ACTION_FINDOUTPUT`, `FINDUPDATE`, `WRITE`, `SET_FILE_SIZE` | Create, replace, write and truncate. |
 | `ACTION_DELETE_OBJECT`, `CREATE_DIR`, `RENAME_OBJECT` | Delete files and empty directories, create directories, rename and move. |
 | `ACTION_SET_COMMENT` | Accepts an empty comment, refuses a non-empty one with `ERROR_ACTION_NOT_KNOWN` — exFAT has nowhere to store it. File managers set a comment on every copy, so refusing outright turned a good copy into a "write protected" requester. |

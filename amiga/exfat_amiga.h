@@ -200,7 +200,7 @@ struct ExfatFile
 	struct ExfatHandler*	h;
 	struct exfat_node*	node;
 	exfat_off_t		pos;
-	BOOL			writable;	/* opened for writing */
+	BOOL			writable;	/* may be written through this handle */
 };
 
 /* ------------------------------------------------------------------ */
