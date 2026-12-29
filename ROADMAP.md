@@ -4,6 +4,10 @@ The progress tracker for exfat-handler. Keep it current.
 
 ## Status
 
+- exfat-handler 1.15 (2026-12-29): writing to a file opened with
+  `MODE_OLDFILE` works (was error 214). Tested as a trial on DEV, last in the
+  night test on ApolloOS R9.9.19-beta (47 appends, 0 refused, 0 wrong bytes).
+  Not in an EXP yet.
 - exfat-handler 1.11 (2026-09-16). Joined Apollo Projects on 2026-12-12.
 
 ## Open decisions (Willem; moved from AGENTS.md)
@@ -22,8 +26,6 @@ The progress tracker for exfat-handler. Keep it current.
 
 ## Open items
 
-- [ ] 1.15: writing to a file opened with `MODE_OLDFILE` works (it was refused
-      with error 214, e.g. `Echo >>file`). Test it on a V4, then release it.
 - [ ] 1.14: the ROM tag prints its `[exfat romtag]` lines only in a debug
       build; a normal build is silent on serial (Willem, 2026-12-24). Build it,
       test it from the EXP ROM on a V4, then release it.
